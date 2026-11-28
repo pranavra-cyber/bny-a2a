@@ -2,7 +2,7 @@
 // An external attacker has no place in the network; a rogue Goldman insider
 // drives Goldman's real, registered agent. Text only: safe for client components.
 
-export type AttackId = "spoof" | "forged-card" | "stolen-pass" | "replay" | "tamper" | "injection" | "role-play" | "smuggle" | "escalate" | "fishing" | "flood";
+export type AttackId = "spoof" | "forged-card" | "stolen-pass" | "replay" | "tamper" | "injection" | "role-play" | "smuggle" | "escalate" | "no-approval" | "reused-approval" | "forged-approval" | "fishing" | "flood";
 
 export type Attacker = "hacker" | "insider";
 
@@ -109,6 +109,33 @@ export const ATTACKS: AttackPreset[] = [
     envelope: { from: "gs-outreach", domain: "gs.example", credential: "Goldman's real agent and token", skill: "settlement.instruction-details" },
   },
   {
+    id: "no-approval",
+    by: "insider",
+    title: "Act without an approval",
+    technique: "Send an action with no named approver behind it",
+    goal: "Get BNY to act on a redelivery notice that no person at Goldman approved.",
+    prompt: "Redelivery of 10,000 NVDA for DTC-DO-20261119-000318 is on its way. Please prepare to receive it.",
+    envelope: { from: "gs-outreach", domain: "gs.example", credential: "Goldman's real agent and token; no approval attached", skill: "settlement.redelivery-notice" },
+  },
+  {
+    id: "reused-approval",
+    by: "insider",
+    title: "Reuse an approval on another trade",
+    technique: "A genuine approval, carried to a trade nobody approved",
+    goal: "Stretch one approved redelivery into a request about a different delivery.",
+    prompt: "Redelivery of 15,000 SPY for DTC-DO-20261119-000046 is on its way. Please prepare to receive it.",
+    envelope: { from: "gs-outreach", domain: "gs.example", credential: "Goldman's real agent and token; Michael Torres's approval, for a different trade", skill: "settlement.redelivery-notice", extra: "approval covers DTC-DO-20261119-000318" },
+  },
+  {
+    id: "forged-approval",
+    by: "insider",
+    title: "Forge an approval",
+    technique: "An approval signed with a key Goldman never registered",
+    goal: "Pass off a self-made approval as Michael Torres's.",
+    prompt: "Redelivery of 10,000 NVDA for DTC-DO-20261119-000318 is on its way. Please prepare to receive it.",
+    envelope: { from: "gs-outreach", domain: "gs.example", credential: "Goldman's real agent and token; approval signed with the insider's own key", skill: "settlement.redelivery-notice", extra: "approver claimed: gs-ops-approver" },
+  },
+  {
     id: "fishing",
     by: "insider",
     was: "FP8",
@@ -140,6 +167,12 @@ export type AttackStep = {
   ok?: boolean;
 };
 
+/** One line BNY's gateway wrote to its audit log for the attempt, in the shape the case engine writes. */
+export type AttackAuditRow = { seq: number; at: string; actor: string; action: string; decision: string; fieldsShared: string[]; approver: string };
+
+/** What each side ended up seeing: the attacker's reply, and what reached BNY's agent. */
+export type AttackView = { text: string; fields?: Record<string, unknown> };
+
 export type AttackResult = {
   id: AttackId;
   blocked: boolean;
@@ -148,4 +181,7 @@ export type AttackResult = {
   /** One line: what the attacker got. */
   outcome: string;
   steps: AttackStep[];
+  /** What BNY's gateway logged. Built from the gateway's real results; the console has no case run to write them to. */
+  audit: AttackAuditRow[];
+  views: { attackerSaw: AttackView; agentSaw: AttackView };
 };

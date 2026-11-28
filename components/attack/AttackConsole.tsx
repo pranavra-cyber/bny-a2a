@@ -7,7 +7,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type AttackBubble, chatFor } from "@/lib/attackNarration";
-import { type AttackId, type AttackPreset, type AttackResult, type AttackStep, attacksBy, type Attacker } from "@/lib/attackCatalog";
+import { type AttackAuditRow, type AttackId, type AttackPreset, type AttackResult, type AttackStep, type AttackView, attacksBy, type Attacker } from "@/lib/attackCatalog";
 import { PersonaDock } from "../proto/PersonaDock";
 import { useProto } from "../proto/Proto";
 
@@ -140,10 +140,10 @@ export function AttackConsole() {
                 <div className="dock-in mt-4 rounded-lg border border-[#3fbf7f]/40 bg-[#3fbf7f]/10 px-4 py-3">
                   <p className="font-mono text-xs font-semibold tracking-wide text-[#3fbf7f] uppercase">Attack stopped · {result.stoppedBy}</p>
                   <p className="mt-1 text-sm text-white">{result.outcome}</p>
-                  <p className="mt-1 text-xs text-white/50">BNY&apos;s gateway logged the attempt for Compliance.</p>
                 </div>
               )}
-              {shown > bubbles.length && <p className="mt-6 text-[11px] leading-snug text-white/40">The commentary is written for this demo. The gateway checks and filter results marked &quot;real check&quot; are produced by BNY&apos;s gateway code as the attack runs.</p>}
+              {shown > bubbles.length && <Aftermath result={result} />}
+              {shown > bubbles.length && <p className="mt-6 text-[11px] leading-snug text-white/40">The commentary is written for this demo. The gateway checks and filter results marked &quot;real check&quot; are produced by BNY&apos;s gateway code as the attack runs. The log rows are built from those results in the format the case engine writes; this console has no case run, so they are not stored.</p>}
               <div ref={endRef} />
             </section>
           )}
@@ -151,6 +151,61 @@ export function AttackConsole() {
       </div>
       <PersonaDock />
     </div>
+  );
+}
+
+/** After the attack: what each side ended up seeing, and the rows BNY's gateway logged for Compliance. */
+function Aftermath({ result }: { result: AttackResult }) {
+  return (
+    <div className="dock-in mt-4 space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <View title="The attacker saw" tone="border-[#e0484c]/30 bg-[#e0484c]/[0.06]" v={result.views.attackerSaw} />
+        <View title="BNY's agent saw" tone="border-[#8fd3c7]/30 bg-[#8fd3c7]/[0.06]" v={result.views.agentSaw} />
+      </div>
+      <Logged rows={result.audit} />
+    </div>
+  );
+}
+
+function View({ title, tone, v }: { title: string; tone: string; v: AttackView }) {
+  return (
+    <section className={`rounded-lg border px-3.5 py-3 ${tone}`}>
+      <h3 className="font-mono text-[10px] font-semibold tracking-[0.14em] text-white/55 uppercase">{title}</h3>
+      <p className="mt-1.5 max-h-40 overflow-auto text-[13px] leading-snug whitespace-pre-wrap text-white/85">{v.text}</p>
+      {v.fields && (
+        <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5 font-mono text-[11px]">
+          {Object.entries(v.fields).map(([k, val]) => (
+            <div key={k} className="contents">
+              <dt className="text-white/40">{k}</dt>
+              <dd className="break-all text-white/75">{typeof val === "object" ? JSON.stringify(val) : String(val)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
+  );
+}
+
+function Logged({ rows }: { rows: AttackAuditRow[] }) {
+  return (
+    <section className="rounded-lg border border-white/10 bg-white/[0.03] px-3.5 py-3">
+      <h3 className="font-mono text-[10px] font-semibold tracking-[0.14em] text-[#c9a7ff] uppercase">What BNY logged · for Compliance</h3>
+      <ol className="mt-2 space-y-2">
+        {rows.map((r) => (
+          <li key={r.seq} className="rounded bg-black/30 px-3 py-2 font-mono text-[11px] leading-snug">
+            <p className="text-white/40">
+              #{r.seq} · {r.at.slice(11, 19)}Z · {r.actor}
+            </p>
+            <p className="text-white/85">{r.action}</p>
+            <p className={r.decision.startsWith("rejected") || r.decision.startsWith("stopped") ? "text-[#ff8a8d]" : "text-[#3fbf7f]"}>{r.decision}</p>
+            <p className="text-white/45">
+              fields shared: {r.fieldsShared.length ? r.fieldsShared.join(", ") : "none"}
+              {r.approver ? ` · approver: ${r.approver}` : ""}
+            </p>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 

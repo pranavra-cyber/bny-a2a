@@ -5,7 +5,7 @@
 // than it is. Names that also appear in the prototype's data (the client, fund, account, trade
 // reference, onboarding date) are the data's own values. Text only: safe for client components.
 
-export type Speaker = "goldman" | "card" | "auth" | "tls" | "gate" | "registry" | "bny" | "orchestrator" | "audit";
+export type Speaker = "goldman" | "card" | "auth" | "tls" | "gate" | "registry" | "bny" | "orchestrator" | "audit" | "bnyAgent" | "goldmanGate";
 
 export const SPEAKER_LABEL: Record<Speaker, string> = {
   goldman: "Goldman Agent",
@@ -17,6 +17,8 @@ export const SPEAKER_LABEL: Record<Speaker, string> = {
   bny: "BNY → Goldman",
   orchestrator: "Settlement Fails Orchestrator",
   audit: "Audit Log",
+  bnyAgent: "BNY Settlement Ops Agent",
+  goldmanGate: "Goldman Gateway (design)",
 };
 
 /** What the prototype does for this step. */
