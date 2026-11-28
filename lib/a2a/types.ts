@@ -27,6 +27,8 @@ export type Message = {
     skill: string;
     sentAt: string;
     sourceRecords: SourceRef[];
+    /** A signed approval from a named person at the sender's firm (see a2a/mandate.ts). Required on action skills. */
+    mandate?: string;
   };
 };
 
@@ -81,6 +83,10 @@ export type MembershipRecord = {
   dtcParticipant: string | null;
   onboardedOn: string;
   agents: { agentId: string; clientId: string; approvedSkills: string[] }[];
+  /** The firm's public key for approvals (base64url SPKI). The private half never leaves the firm. */
+  mandateKey?: string;
+  /** People at the firm who may approve an action, by id. A mandate from anyone else is refused. */
+  approvers?: string[];
 };
 
 export type GatewayCheck = { id: string; label: string; ok: boolean; detail: string };

@@ -2,9 +2,10 @@
 // issued credentials. A card describes capabilities; it grants no permission.
 // Permissions are the approvedSkills on the membership, enforced by the gateway.
 import "server-only";
-import crypto from "node:crypto";
 import { scopeFor } from "../data/scope";
 import { issueToken } from "./auth";
+import { signCard } from "./cards";
+import { goldmanKeys } from "./keys";
 import type { AgentCard, AgentSkill, MembershipRecord } from "./types";
 
 export const SKILLS = {
@@ -19,12 +20,6 @@ const skill = (id: string, name: string, description: string): AgentSkill => ({
   description,
   inputModes: ["application/json", "text/plain"],
   outputModes: ["application/json", "text/plain"],
-});
-
-const mockSig = (id: string) => ({
-  alg: "HS256",
-  keyId: "registry-2026-11",
-  value: crypto.createHash("sha256").update(`card:${id}`).digest("base64url").slice(0, 43),
 });
 
 const oauth = {
@@ -48,15 +43,15 @@ const ORGS = {
 function card(spec: CardSpec): AgentCard {
   const { path, ...rest } = spec;
   const org = ORGS[spec["x-prototype"].firm];
-  return {
+  const body = {
     ...rest,
     provider: org,
     url: `${org.url}${path}`,
     version: "1.0.0",
     capabilities: { streaming: true, pushNotifications: false, stateTransitionHistory: true },
     securitySchemes: oauth,
-    signature: mockSig(spec["x-prototype"].id),
   };
+  return { ...body, signature: signCard(body) };
 }
 
 export const AGENT_CARDS: AgentCard[] = [
@@ -220,6 +215,8 @@ export function registry(): Registry {
       agents: [
         { agentId: "gs-outreach", clientId: "gs-outreach-01", approvedSkills: [SKILLS.dkInquiry, SKILLS.status, SKILLS.redeliveryNotice] },
       ],
+      mandateKey: goldmanKeys().publicB64,
+      approvers: ["gs-ops-approver"],
     },
     {
       firm: "allianzgi",

@@ -25,6 +25,8 @@ const COLOR: Record<Speaker, string> = {
   bny: "text-[#8fd3c7]",
   orchestrator: "text-[#8fd3c7]",
   audit: "text-[#c9a7ff]",
+  bnyAgent: "text-[#8fd3c7]",
+  goldmanGate: "text-[#7fb2ff]",
 };
 const PROV: Record<Provenance, string> = {
   enforced: "bg-[#3fbf7f]/15 text-[#3fbf7f]",
@@ -33,12 +35,25 @@ const PROV: Record<Provenance, string> = {
   illustrative: "bg-white/10 text-white/55",
 };
 
-export function SecuredPipeline() {
+const DEFAULT_SUBTITLE = "Prototype stage · a legitimate connection, established and secured end to end";
+const DEFAULT_FOOTNOTE =
+  "An illustrative walkthrough with synthetic values. The tag on each message says what this prototype does with that step: enforced in its code, partly enforced, or simulated (mTLS, signature checks and rate limits run no real cryptography; tokens are HMAC-signed by the registry).";
+
+type Props = {
+  /** The conversation to play. Defaults to the Goldman-to-BNY walkthrough. */
+  script?: SecuredMessage[];
+  subtitle?: string;
+  footnote?: string;
+  /** A link to the other walkthrough, shown under the conversation once it has finished. */
+  link?: { href: string; label: string };
+};
+
+export function SecuredPipeline({ script = SECURED, subtitle = DEFAULT_SUBTITLE, footnote = DEFAULT_FOOTNOTE, link }: Props = {}) {
   const [shown, setShown] = useState(0);
   const [stage, setStage] = useState<"typing" | "reveal">("typing");
   const [unit, setUnit] = useState(0);
-  const done = shown >= SECURED.length;
-  const next = SECURED[shown];
+  const done = shown >= script.length;
+  const next = script[shown];
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -63,7 +78,7 @@ export function SecuredPipeline() {
     <div className="proto min-h-svh bg-[#0b0d12] font-sans text-[#d7dde8]">
       <header className="flex flex-wrap items-center gap-4 border-b border-white/10 px-6 py-3">
         <span className="font-mono text-sm font-semibold tracking-wide text-[#3fbf7f]">secured</span>
-        <span className="text-xs text-white/40">Prototype stage · a legitimate connection, established and secured end to end</span>
+        <span className="text-xs text-white/40">{subtitle}</span>
         <Link href="/prototype" className="ml-auto text-xs text-white/50 hover:text-white/80">
           Prototype overview
         </Link>
@@ -75,7 +90,7 @@ export function SecuredPipeline() {
           <span>Goldman</span>
         </div>
         <ol role="log" aria-label="The security pipeline, as a conversation" className="mt-2 space-y-2.5">
-          {SECURED.slice(0, shown).map((m) => (
+          {script.slice(0, shown).map((m) => (
             <Row key={m.id} m={m} />
           ))}
           {!done && stage === "reveal" && <Row key={next.id} m={next} reveal={unit} />}
@@ -86,7 +101,12 @@ export function SecuredPipeline() {
             Replay
           </button>
         )}
-        <p className="mt-8 text-[11px] leading-snug text-white/40">An illustrative walkthrough with synthetic values. The tag on each message says what this prototype does with that step: enforced in its code, partly enforced, or simulated (mTLS, signature checks and rate limits run no real cryptography; tokens are HMAC-signed by the registry).</p>
+        {done && link && (
+          <Link href={link.href} className="mt-4 block text-center text-sm font-medium text-white/70 hover:text-white">
+            {link.label} <span aria-hidden>→</span>
+          </Link>
+        )}
+        <p className="mt-8 text-[11px] leading-snug text-white/40">{footnote}</p>
         <div ref={endRef} />
       </main>
       <PersonaDock />
@@ -94,7 +114,7 @@ export function SecuredPipeline() {
   );
 }
 
-const side = (m: SecuredMessage) => (m.speaker === "goldman" ? "right" : "left");
+const side = (m: SecuredMessage) => (m.speaker === "goldman" || m.speaker === "goldmanGate" ? "right" : "left");
 
 function Typing({ m }: { m: SecuredMessage }) {
   const right = side(m) === "right";

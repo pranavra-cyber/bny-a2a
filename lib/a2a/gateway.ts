@@ -1,13 +1,14 @@
 // BNY Intake Gateway (deterministic, no LLM). Every cross-firm message passes
 // here. Inbound: identity, card and message signatures, token holder, nonce,
-// schema, scope, turn limit, injection scan, field allowlist. Outbound: field
+// schema, scope, delegated authority (actions only), turn limit, injection scan, field allowlist. Outbound: field
 // allowlist, data labels, a text scan, and usage terms on every message.
 // The signature, holder, nonce and label checks are simulated for the prototype
 // (they show the user experience of those controls; no real crypto runs).
 import "server-only";
 import { verifyToken } from "./auth";
-import { isSuspended, membershipFor } from "./registry";
-import type { GatewayCheck, Message, Part } from "./types";
+import { verifyMandate } from "./mandate";
+import { HUMANS, isSuspended, membershipFor, SKILLS } from "./registry";
+import type { GatewayCheck, MembershipRecord, Message, Part } from "./types";
 
 export const MAX_TURNS = 10;
 export const MAX_NEGOTIATION_MINUTES = 10;
@@ -62,6 +63,13 @@ export const FIELD_LABELS: Record<string, "public" | "internal" | "confidential"
   fund_name: "client",
 };
 
+/**
+ * Skills that change something at BNY rather than ask a question. They need a mandate: a signed approval
+ * from a named person at the sender's firm, for this skill and this trade. Reads need none, so the
+ * existing skills' checks are unchanged. (A mandate sent with any other skill is still verified.)
+ */
+export const ACTION_SKILLS: ReadonlySet<string> = new Set([SKILLS.redeliveryNotice]);
+
 /** Usage terms attached to every outbound message (purpose, retention, no training). */
 export const usageTerms = (caseId: string) => ({ purpose: `case ${caseId} only`, retainDays: 30, noTraining: true });
 
@@ -112,6 +120,26 @@ const dataOf = (parts: Part[]) =>
 
 const escapeText = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+/** Delegated authority: is there a valid approval, by a registered person at this firm, for this skill and this trade? */
+function assessMandate(req: InboundRequest, member: MembershipRecord): { ok: boolean; detail: string } {
+  const token = req.message.metadata.mandate;
+  if (!token) return { ok: false, detail: `${req.skill} is an action: it needs a signed approval from a named person at ${member.legalName}, and none was attached` };
+  if (!member.mandateKey) return { ok: false, detail: `${member.legalName} has no approval key in the registry` };
+  const v = verifyMandate(token, member.mandateKey);
+  if (!v.ok) return { ok: false, detail: v.reason };
+  const c = v.claims;
+  const tradeRef = dataOf(req.message.parts).dtc_reference;
+  const problems = [
+    c.approverFirm !== member.firm && `approval is from ${c.approverFirm}, not ${member.firm}`,
+    !(member.approvers ?? []).includes(c.approver) && `${c.approver} is not a registered approver at ${member.legalName}`,
+    c.action !== req.skill && `approval is for ${c.action}, not ${req.skill}`,
+    c.tradeRef !== tradeRef && `approval covers ${c.tradeRef}, but this request is about ${tradeRef ?? "no trade"}`,
+  ].filter(Boolean) as string[];
+  if (problems.length) return { ok: false, detail: problems.join("; ") };
+  const who = HUMANS.find((h) => h.id === c.approver)?.name ?? c.approver;
+  return { ok: true, detail: `${who} (${c.approver}) approved ${c.action} for ${c.tradeRef} · signature matches ${member.legalName}'s registered key · expires ${new Date(c.exp * 1000).toISOString().slice(11, 16)}Z` };
+}
+
 export function inbound(req: InboundRequest): InboundResult {
   const checks: GatewayCheck[] = [];
   const reject = (reason: string): InboundResult => ({ accepted: false, reason, checks });
@@ -158,6 +186,13 @@ export function inbound(req: InboundRequest): InboundResult {
   const inScope = token.claims.scopes.includes(req.skill) && membership.agent.approvedSkills.includes(req.skill);
   checks.push({ id: "scope", label: "Scope", ok: inScope, detail: inScope ? `${req.skill} approved` : `${req.skill} not in approved scopes` });
   if (!inScope) return reject(`skill ${req.skill} not permitted`);
+
+  // 2b. Delegated authority: an action needs a named person's signed approval for this trade.
+  if (ACTION_SKILLS.has(req.skill) || req.message.metadata.mandate) {
+    const m = assessMandate(req, member);
+    checks.push({ id: "mandate", label: "Delegated authority", ok: m.ok, detail: m.detail });
+    if (!m.ok) return reject(`no valid approval: ${m.detail}`);
+  }
 
   // 3. Turn limit.
   const turnOk = req.turnsSoFar < MAX_TURNS;

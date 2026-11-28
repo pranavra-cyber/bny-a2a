@@ -128,6 +128,15 @@ export function Overview() {
               <span className="block text-xs text-white/60">Watch Goldman discover, authenticate and cross BNY&apos;s gateway, step by step, as a conversation.</span>
             </span>
           </Link>
+          <Link href="/secured/bny-first" className="group flex items-center gap-3 rounded-lg bg-[#3fbf7f]/[0.08] p-2.5 text-left ring-1 ring-[#3fbf7f]/25 transition hover:bg-[#3fbf7f]/[0.16] hover:ring-[#3fbf7f]/60">
+            <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#3fbf7f]/20 text-[#3fbf7f]">
+              ⇄
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-white">Secured, the other way: BNY starts the conversation</span>
+              <span className="block text-xs text-white/60">Watch BNY find Goldman in the registry, verify its Agent Card is really Goldman&apos;s, and only then send.</span>
+            </span>
+          </Link>
           <p className="text-[11px] text-white/40 short:hidden">{DISCLAIMER}</p>
         </section>
       </div>
