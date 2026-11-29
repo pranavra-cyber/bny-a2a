@@ -11,19 +11,25 @@ import type { RunMode, RunSummary } from "@/lib/engine/types";
 import { type Persona, type PersonaId, personaById, PERSONAS } from "@/lib/personas";
 import { journalClear, journalFor, runPost } from "./journal";
 
-// A new browser tab starts the prototype from the beginning: no person, case, onboarding
-// or seen notifications carried over. A reload in the same tab keeps everything, so a
-// full page load (a refresh, or one Next.js forces after a new deploy) never resets the
-// case; "Restart the case" in the Prototype panel starts over. This runs once when the
-// module first loads in the browser, before any page reads the saved state.
+// A full page load (refresh, new tab, typed URL) starts the prototype from the beginning:
+// no person, onboarding or seen notifications carried over, so David's Teams message from
+// Rachel comes in again. The one exception is an open live case on a reload in the same tab:
+// the case, its journal and its mode survive (with the case notifications already seen), so
+// a refresh, or one Next.js forces after a new deploy, never resets the case. A new tab
+// clears that too. "Restart the case" in the Prototype panel starts the case over. This runs
+// once when the module first loads in the browser, before any page reads the saved state;
+// moving between pages inside the app doesn't reload it.
 if (typeof window !== "undefined") {
   try {
-    if (!sessionStorage.getItem("a2a.tab")) {
-      Object.keys(localStorage)
-        .filter((k) => k.startsWith("a2a."))
-        .forEach((k) => localStorage.removeItem(k));
-      sessionStorage.setItem("a2a.tab", "1");
-    }
+    const reload = !!sessionStorage.getItem("a2a.tab");
+    const caseOpen = reload && !!localStorage.getItem("a2a.run");
+    const keep = new Set(caseOpen ? ["a2a.run", "a2a.journal", "a2a.mode"] : []);
+    const seen = caseOpen ? JSON.parse(localStorage.getItem("a2a.toasted") ?? "[]") : [];
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith("a2a.") && !keep.has(k))
+      .forEach((k) => localStorage.removeItem(k));
+    if (caseOpen && Array.isArray(seen)) localStorage.setItem("a2a.toasted", JSON.stringify(seen.filter((k: unknown) => typeof k === "string" && k.startsWith("case:"))));
+    sessionStorage.setItem("a2a.tab", "1");
   } catch {}
 }
 
