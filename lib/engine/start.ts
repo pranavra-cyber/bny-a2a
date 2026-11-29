@@ -41,6 +41,8 @@ export type StartOptions = {
   request?: string;
   /** Unattended run: approvals are decided by the default approvers. */
   autoApprove?: boolean;
+  /** Rebuild a lost run under this id (see restore.ts). */
+  id?: string;
 };
 
 export function startRun(scenario: Scenario, requestedMode?: RunMode, opts: StartOptions = {}): Run {
@@ -55,7 +57,7 @@ export function startRun(scenario: Scenario, requestedMode?: RunMode, opts: Star
   if (guided && scenario !== "golden") throw new StartError("The guided case runs the golden case only. Failure paths run from the safety tests.");
   if (guided && !opts.request!.trim()) throw new StartError("Type a request for the assistant.");
   const budget = new Budget(cfg.costLimitUsd, "run");
-  const run = new Run(scenario, mode, cfg.model, budget);
+  const run = new Run(scenario, mode, cfg.model, budget, opts.id);
   budget.label = `run ${run.id}`;
   run.fast = opts.fast ?? false;
   run.guided = guided;

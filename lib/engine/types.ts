@@ -62,7 +62,7 @@ export type RunEvent = {
   detail?: string;
   records?: ResolvedRecord[];
   /** Data that crossed the boundary into the audience firm, tagged "Shared by counterparty". */
-  shared?: { from: string; fields: Record<string, unknown>; text?: string };
+  shared?: { from: string; fields: Record<string, unknown>; text?: string; /** The A2A skill the message was sent as (its title). */ skill?: string };
   /** Full A2A envelope; network view only. */
   envelope?: unknown;
   checks?: GatewayCheck[];

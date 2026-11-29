@@ -3,6 +3,7 @@
 // projection of the run, and within BNY only that person's desk: their Teams
 // trigger, the assistant's questions, approvals as messages from the
 // orchestrator, the agents' work, and messages from the client.
+import { journalAdd, runFetch } from "../proto/journal";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -100,6 +101,7 @@ function thread(events: RunEvent[]): Item[] {
       e.kind === "checkpoint" ||
       e.kind === "approval-request" ||
       e.kind === "escalation" ||
+      !!e.shared?.skill ||
       e.flags?.includes("manual");
     if (standalone) {
       flush();
@@ -114,13 +116,15 @@ async function postChat(
   runId: string,
   seat: Seat,
   body: { text?: string; action?: string },
+  cp?: string,
 ) {
-  const r = await fetch(`/api/runs/${runId}/chat`, {
+  const r = await runFetch(runId, `/api/runs/${runId}/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ view: seat, ...body }),
   });
   if (!r.ok) throw new Error((await r.json()).error ?? "message failed");
+  journalAdd(runId, { t: "chat", seat, ...body, cp });
 }
 
 export function AssistantAvatar({ seat }: { seat: Seat }) {
@@ -236,7 +240,7 @@ export function ChatThread({
     setSending(true);
     setErr(null);
     try {
-      await postChat(runId, seat, body);
+      await postChat(runId, seat, body, pending?.id);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -293,6 +297,17 @@ export function ChatThread({
               return (
                 <div key={e.seq}>
                   <AssistantMsg seat={seat}>{e.title}</AssistantMsg>
+                  {e.checkpoint?.message && (
+                    <div className="mt-3 ml-11">
+                      <A2AMessage
+                        heading={`Message to ${e.checkpoint.message.to}`}
+                        title={e.checkpoint.message.title}
+                        body={e.checkpoint.message.body}
+                        fields={e.checkpoint.message.fields}
+                        note={pending?.seq === e.seq ? "Nothing is sent until you choose Send to BNY." : undefined}
+                      />
+                    </div>
+                  )}
                   {seat === "goldman" &&
                     e.title === GREETING &&
                     pending?.seq !== e.seq && <Suggestions picked={picked} />}
@@ -349,6 +364,18 @@ export function ChatThread({
             }
             if (e.flags?.includes("manual"))
               return <ClientMsg key={e.seq} e={e} />;
+            if (e.shared?.skill)
+              return (
+                <div key={e.seq} className="ml-11">
+                  <A2AMessage
+                    heading={`Message from ${e.shared.from}'s agent, verified by BNY's gateway`}
+                    title={e.shared.skill}
+                    body={e.shared.text ?? ""}
+                    fields={e.shared.fields}
+                    note={e.detail}
+                  />
+                </div>
+              );
             return (
               <div key={e.seq} className="ml-11">
                 <Step e={e} view={seat === "goldman" ? "goldman" : "bny"} />
@@ -389,6 +416,64 @@ export function ChatThread({
         </div>
       </div>
     </section>
+  );
+}
+
+/** A message between the firms' agents, exactly as it is sent: its skill (title), body and structured fields. */
+function A2AMessage({
+  heading,
+  title,
+  body,
+  fields,
+  note,
+}: {
+  heading: string;
+  title: string;
+  body: string;
+  fields: Record<string, unknown>;
+  note?: string;
+}) {
+  const entries = Object.entries(fields);
+  return (
+    <article className="overflow-hidden rounded-lg border border-line bg-white">
+      <p className="border-b border-line bg-canvas px-3.5 py-2 text-xs font-medium text-muted">
+        {heading}
+      </p>
+      <dl className="space-y-2 px-3.5 py-3 text-sm">
+        <div>
+          <dt className="text-xs font-semibold text-muted">Title</dt>
+          <dd className="font-mono text-[13px] text-ink">{title}</dd>
+        </div>
+        <div>
+          <dt className="text-xs font-semibold text-muted">Body</dt>
+          <dd className="whitespace-pre-wrap text-ink">{body}</dd>
+        </div>
+        {entries.length > 0 && (
+          <div>
+            <dt className="text-xs font-semibold text-muted">
+              Structured fields ({entries.length})
+            </dt>
+            <dd>
+              <table className="mt-1 w-full text-xs">
+                <tbody>
+                  {entries.map(([k, v]) => (
+                    <tr key={k} className="border-t border-line first:border-t-0">
+                      <td className="py-1 pr-3 font-mono text-muted">{k}</td>
+                      <td className="py-1 font-mono break-all text-ink">
+                        {typeof v === "string" ? v : JSON.stringify(v)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </dd>
+          </div>
+        )}
+      </dl>
+      {note && (
+        <p className="border-t border-line px-3.5 py-2 text-xs text-muted">{note}</p>
+      )}
+    </article>
   );
 }
 

@@ -9,16 +9,21 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { DemoConfig } from "@/lib/demoConfig";
 import type { RunMode, RunSummary } from "@/lib/engine/types";
 import { type Persona, type PersonaId, personaById, PERSONAS } from "@/lib/personas";
+import { journalClear, restoreRun } from "./journal";
 
-// A full page load (refresh, new tab, typed URL) starts the prototype from the beginning:
-// no person, case, onboarding or seen notifications carried over. This runs once when
-// the module first loads in the browser, before any page reads the saved state; moving
-// between pages inside the app doesn't reload it, so nothing resets mid-session.
+// A new browser tab starts the prototype from the beginning: no person, case, onboarding
+// or seen notifications carried over. A reload in the same tab keeps everything, so a
+// full page load (a refresh, or one Next.js forces after a new deploy) never resets the
+// case; "Restart the case" in the Prototype panel starts over. This runs once when the
+// module first loads in the browser, before any page reads the saved state.
 if (typeof window !== "undefined") {
   try {
-    Object.keys(localStorage)
-      .filter((k) => k.startsWith("a2a."))
-      .forEach((k) => localStorage.removeItem(k));
+    if (!sessionStorage.getItem("a2a.tab")) {
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith("a2a."))
+        .forEach((k) => localStorage.removeItem(k));
+      sessionStorage.setItem("a2a.tab", "1");
+    }
   } catch {}
 }
 
@@ -159,16 +164,18 @@ export function ProtoProvider({ cfg, children }: { cfg: DemoConfig; children: Re
     store.set("a2a.run", id);
     if (!id) {
       setSummary(null);
+      journalClear();
       // A new case: its notifications and the mode question come again.
       store.set(TOASTED, JSON.stringify(store.list(TOASTED).filter((k) => !k.startsWith("case:"))));
       store.set("a2a.modeChosen", null);
     }
   }, []);
-  /** The case was lost on the server (not the user's choice): forget it but keep the chosen mode. */
+  /** The case is gone and could not be rebuilt (not the user's choice): forget it but keep the chosen mode. */
   const forgetRun = useCallback(() => {
     setRun(null);
     store.set("a2a.run", null);
     setSummary(null);
+    journalClear();
   }, []);
   const setMode = useCallback((m: RunMode) => {
     setModeState(m);
@@ -216,9 +223,12 @@ export function ProtoProvider({ cfg, children }: { cfg: DemoConfig; children: Re
       fetch(`/api/runs/${runId}?view=network&summary=1`)
         .then((r) => {
           if (r.status === 404) {
-            // A single 404 can be a request served by another server instance, or one sent
-            // before the new run is visible. Only after a run of them is the case really gone.
-            if (alive && ++missing >= RUN_GONE_AFTER) forgetRun();
+            // The server lost the run (restart, another instance): rebuild it from this
+            // browser's journal. Only if that keeps failing is the case really gone.
+            void restoreRun(runId).then((back) => {
+              if (back) missing = 0;
+              else if (alive && ++missing >= RUN_GONE_AFTER) forgetRun();
+            });
             return null;
           }
           missing = 0;

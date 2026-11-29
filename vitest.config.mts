@@ -8,5 +8,6 @@ export default defineConfig({
       "@": path.resolve(import.meta.dirname),
     },
   },
-  test: { environment: "node", include: ["tests/**/*.test.ts"], testTimeout: 20000 },
+  // Two workers: the default (one per core) peaks around 3 GB on a 10-core machine.
+  test: { environment: "node", include: ["tests/**/*.test.ts"], testTimeout: 20000, maxWorkers: 2 },
 });

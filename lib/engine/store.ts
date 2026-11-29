@@ -33,3 +33,5 @@ export const putRun = (run: Run) => {
 export const getRun = (id: string) => runs.get(id);
 export const latestRun = () => [...runs.values()].sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())[0];
 export const allRuns = () => [...runs.values()];
+/** Drops a run, as a restarted or different server instance would not have it. */
+export const dropRun = (id: string) => void runs.delete(id);

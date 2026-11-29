@@ -97,6 +97,24 @@ describe("guided case", () => {
     expect(gs.guideStage).toBe(2);
   });
 
+  it("shows Michael the exact message before he sends it, and Priya the same message as BNY received it", async () => {
+    const run = startRun("golden", "mock", { fast: true, request: "Why did BNY reject our NVDA delivery?" });
+    await atCheckpoint(run, "send");
+    const msg = run.pendingCheckpoint!.def.message!;
+    expect(msg.title).toBe("settlement.dk-inquiry");
+    expect(msg.body.length).toBeGreaterThan(10);
+    expect(msg.fields).toHaveProperty("dtc_reference");
+    await submitChat(run, "goldman", { action: "send" });
+    // Once it is sent, the case is with Priya, to watch BNY's agent work.
+    await waitFor(run, () => run.summary().turn === "bny");
+    const sent = run.events.find((e) => e.kind === "message" && e.lane === "goldman" && e.flags?.includes("outbound"))!;
+    const inbound = project(run.summary(), run.events, "bny").events.find((e) => e.shared?.skill)!;
+    expect(inbound.shared).toMatchObject({ from: "Goldman Sachs", skill: msg.title, text: msg.body });
+    expect(sent.detail).toBe(msg.body);
+    await atApproval(run, "bny-client-message");
+    expect(run.summary().turn).toBe("bny-cs");
+  });
+
   it("keeps waiting when the opening request is out of scope", async () => {
     const run = startRun("golden", "mock", { fast: true, request: "What's the weather in Pittsburgh?" });
     await waitFor(run, () => run.events.some((e) => e.kind === "chat" && e.chat?.role === "assistant"));

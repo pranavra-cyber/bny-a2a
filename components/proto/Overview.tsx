@@ -43,7 +43,7 @@ export function Overview() {
   const live = by("Live A2A case");
   return (
     <div className="proto min-h-svh bg-navy text-white">
-      <div className="mx-auto grid min-h-svh max-w-7xl items-center gap-10 px-6 py-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-14 lg:px-10 short:py-5">
+      <div className="mx-auto grid min-h-svh max-w-7xl content-start items-start gap-10 px-6 py-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-14 lg:px-10 short:py-5">
         <section>
           <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold tracking-wide text-teal-soft uppercase">
             <span className="h-1.5 w-1.5 rounded-full bg-teal" /> Prototype overview · setting the scene

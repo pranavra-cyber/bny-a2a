@@ -2,11 +2,33 @@
 // for a click so the presenter drives the demo; the recorded cost is shown as-is.
 import "server-only";
 import { checkpoint } from "./chat";
-import { AUTO_CHECKPOINTS, AUTO_NOTICES, type CheckpointId, firmOfSeat, relayNoticeDetail, relayNoticeTitle, SEATS } from "./guide";
+import { AUTO_CHECKPOINTS, AUTO_NOTICES, type Checkpoint, type CheckpointId, firmOfSeat, relayNoticeDetail, relayNoticeTitle, SEATS, sendPromptTail, sendTo } from "./guide";
 import type { Recording } from "./persist";
 import type { Run } from "./run";
 
 const isApproval = (action: string) => action.startsWith("review ");
+
+type Envelope = { params?: { message?: { parts?: { kind: string; text?: string; data?: Record<string, unknown> }[]; metadata?: { skill?: string } } } };
+
+/**
+ * Recordings made before the send step showed its message: fill it in from the envelope of the
+ * message that was sent, so the person sees exactly what goes to BNY before confirming.
+ */
+function withSentMessage(rec: Recording) {
+  const sent = rec.events.find((e) => e.kind === "message" && e.lane === "goldman" && e.flags?.includes("outbound") && e.envelope);
+  const msg = (sent?.envelope as Envelope | undefined)?.params?.message;
+  const body = msg?.parts?.find((p) => p.kind === "text")?.text;
+  const fields = msg?.parts?.find((p) => p.kind === "data")?.data ?? {};
+  const skill = msg?.metadata?.skill;
+  const agent = rec.events.map((e) => /^Found (.+) for participant/.exec(e.title)?.[1]).find(Boolean);
+  const checkpoint = (def: Checkpoint): Checkpoint => {
+    if (def.id !== "send" || def.message || !body || !skill || !agent) return def;
+    const tail = /I've drafted an inquiry \(above\)\. It goes to BNY's gateway with (\d+) structured fields, including our confirm affirmed at ([\d,]+); client names and allocation ids stay with us\. Send it\?$/;
+    const m = tail.exec(def.prompt);
+    return { ...def, prompt: m ? def.prompt.replace(tail, sendPromptTail(Number(m[1]), m[2])) : def.prompt, message: { to: sendTo(agent, "BNY"), title: skill, body, fields } };
+  };
+  return { checkpoint, skill };
+}
 
 export async function replayRun(run: Run, rec: Recording): Promise<void> {
   run.recordedMode = rec.recordedMode;
@@ -17,6 +39,7 @@ export async function replayRun(run: Run, rec: Recording): Promise<void> {
   let lastBy = "";
   // Set when a recorded "pass the time on" step is skipped: Daniel is told once the message goes.
   let relayFrom: { actor: (typeof rec.events)[number]["actor"] } | null = null;
+  const fill = withSentMessage(rec);
 
   const flushAudit = (emitted: number) => {
     while (auditIdx < rec.audit.length && rec.audit[auditIdx].afterSeq <= emitted) {
@@ -59,7 +82,7 @@ export async function replayRun(run: Run, rec: Recording): Promise<void> {
     }
     if (ev.kind === "checkpoint" && ev.checkpoint) {
       const primary = (ev.checkpoint.actions.find((a) => a.kind === "primary") ?? ev.checkpoint.actions[0]).id;
-      const action = await checkpoint(run, ev.checkpoint);
+      const action = await checkpoint(run, fill.checkpoint(ev.checkpoint));
       flushAudit(ev.seq);
       if (action !== primary) {
         run.emit({ kind: "status", lane: "network", audience: [], actor: ev.actor, title: "Replay stopped", detail: `The recording continued with "${primary}". Switch to live or mock mode to explore other choices.` });
@@ -84,6 +107,8 @@ export async function replayRun(run: Run, rec: Recording): Promise<void> {
       run.budget.spentUsd = m.runningUsd;
     }
     const { seq: _seq, wallMs: _wall, ...rest } = ev;
+    // Older recordings: the inquiry BNY received didn't name its skill (its title).
+    if (rest.shared?.text && !rest.shared.skill && rest.title.startsWith("Incoming counterparty inquiry") && fill.skill) rest.shared = { ...rest.shared, skill: fill.skill };
     void _seq;
     void _wall;
     run.emit(rest);

@@ -3,6 +3,7 @@
 // use the same runId, so an approval in one console shows up in the others.
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { journalAdd, restoreRun, runFetch } from "./proto/journal";
 import type { ProjectedRun, RunEvent, RunSummary, View } from "@/lib/engine/types";
 
 export function useRunId({ autoLatest = true }: { autoLatest?: boolean } = {}): string | null {
@@ -51,6 +52,8 @@ export function useRun(runId: string | null, view: View) {
         fetch(`/api/runs/${runId}?view=${view}`)
           .then(async (r) => {
             if (r.status === 404) {
+              // Lost on the server: rebuild it from this browser's journal, then carry on.
+              if (await restoreRun(runId)) return void (missing = 0);
               if (++missing >= 4) throw new Error("This run was not found. The server may have restarted, which clears runs that weren't saved.");
               return;
             }
@@ -85,10 +88,11 @@ export function useRun(runId: string | null, view: View) {
 }
 
 export async function decide(runId: string, view: string, kind: string, outcome: string, by: string) {
-  const r = await fetch(`/api/runs/${runId}/approve`, {
+  const r = await runFetch(runId, `/api/runs/${runId}/approve`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ kind, outcome, by, view }),
   });
   if (!r.ok) throw new Error((await r.json()).error ?? "approval failed");
+  journalAdd(runId, { t: "approve", kind, outcome, by });
 }

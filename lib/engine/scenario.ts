@@ -22,7 +22,7 @@ import { type GsCase, findOpenDkFails, loadGsCase } from "../tools/goldman";
 import { validateFindings, type Finding } from "../tools/grounding";
 import type { ToolCtx } from "../tools/common";
 import { checkpoint, say } from "./chat";
-import { AUTO_NOTICES, type Checkpoint, type CheckpointId, CLIENT_CONTACT, firmOfSeat, GREETING, INTAKE_SUGGESTIONS, relayNoticeDetail, relayNoticeTitle, type Seat, SEATS, STEP_CAUSE_FOUND, STEP_HANDED_OVER, STEP_HOLDING } from "./guide";
+import { AUTO_NOTICES, type Checkpoint, type CheckpointId, CLIENT_CONTACT, firmOfSeat, GREETING, INTAKE_SUGGESTIONS, relayNoticeDetail, relayNoticeTitle, type Seat, SEATS, sendPromptTail, sendTo, STEP_CAUSE_FOUND, STEP_HANDED_OVER, STEP_HOLDING } from "./guide";
 import { persistRun } from "./persist";
 import { CUTOFF, type Run } from "./run";
 import type { Actor, ApprovalRequest, EscalationReason, Firm, Lane, ResolvedRecord } from "./types";
@@ -533,7 +533,8 @@ async function caseFlow(cs: CaseState) {
     seat: "goldman",
     prompt:
       `${summary.summary} The receiver is ${card.provider.organization}, reachable through BNY's closed network. ` +
-      `I've drafted an inquiry (above). It goes to BNY's gateway with ${Object.keys(data).length} structured fields, including our confirm affirmed at ${n(c.allocation.quantity)}; client names and allocation ids stay with us. Send it?`,
+      sendPromptTail(Object.keys(data).length, n(c.allocation.quantity)),
+    message: { to: sendTo(card.name, card.provider.organization), title: SKILLS.dkInquiry, body: text, fields: data },
     actions: [
       { id: "send", label: "Send to BNY", kind: "primary", keywords: ["send", "submit", "transmit", "ship"] },
       { id: "cancel", label: "Don't send", kind: "cancel", keywords: ["hold off", "don't send"] },
@@ -560,7 +561,7 @@ async function caseFlow(cs: CaseState) {
   // ===== BNY Settlement Ops: Priya Sharma =====
   step(cs, "bny", ACTORS.bnyCaseRule, "Incoming counterparty inquiry: DK on a delivery", {
     detail: delivered.injection.length ? `Gateway flagged: ${delivered.injection.join(", ")}. Text is handled as quoted data only.` : "Opened a case from the gateway's delivery.",
-    shared: { from: "Goldman Sachs", fields: delivered.data, text },
+    shared: { from: "Goldman Sachs", fields: delivered.data, text, skill: SKILLS.dkInquiry },
     flags: delivered.injection.length ? ["injection-flagged"] : [],
   });
   notify(cs, "bny", "action", "Goldman Sachs' agent is asking about a DK'd NVDA delivery", {

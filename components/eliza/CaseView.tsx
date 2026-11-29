@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { RunEvent } from "@/lib/engine/types";
+import { journalStart } from "../proto/journal";
 import { store, type Toast } from "../proto/Proto";
 import { GREETING, INTAKE_SUGGESTIONS, type Seat, SEATS } from "@/lib/engine/guide";
 import { personaForSeat } from "@/lib/personas";
@@ -107,6 +108,7 @@ function NewCase({ title }: { title: string }) {
       const r = await fetch("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scenario: "golden", mode, request: text }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error ?? "could not start");
+      journalStart(d.runId, d.mode, text);
       setRunId(d.runId);
     } catch (e) {
       setErr((e as Error).message);

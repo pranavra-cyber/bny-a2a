@@ -28,6 +28,8 @@ export type Checkpoint = {
   suggestions?: string[];
   /** Example questions the assistant can answer from the case. */
   questions?: string[];
+  /** The exact message this step sends, shown in full before the person confirms. */
+  message?: { to: string; title: string; body: string; fields: Record<string, unknown> };
   /** Manual steps (Teams and email): the UI shows a send form and a confirmation snackbar. */
   manual?: { channels: ("teams" | "email")[]; to: string; subject: string; body: string };
 };
@@ -103,6 +105,12 @@ export function stageIndexOf(events: { kind: string; title?: string; checkpoint?
   );
   return i === -1 ? STAGES.length : i;
 }
+
+/** Who Michael's inquiry is addressed to, as shown on the send step. */
+export const sendTo = (agent: string, org: string) => `${agent} · ${org}, via BNY's gateway`;
+/** The send step's prompt, after the summary and the receiver. */
+export const sendPromptTail = (fields: number, confirmQty: string) =>
+  `Here is exactly what goes to BNY's gateway: the message below and ${fields} structured fields, including our confirm affirmed at ${confirmQty}. Client names and allocation ids stay with us. Send it?`;
 
 /** Daniel is told, not asked: the client's fix time goes to Goldman's agent on its own. */
 export const relayNoticeTitle = (fixTime: string) => `Sent to Goldman automatically: fix expected by ${fixTime}`;

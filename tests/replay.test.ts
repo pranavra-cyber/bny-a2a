@@ -51,6 +51,11 @@ describe("replay of saved recordings", () => {
       expect(run.events.some((e) => e.kind === "checkpoint" && e.checkpoint?.id === id)).toBe(false);
     }
     expect(stops).toEqual(["request", "send"]);
+    // Older recordings still show the exact message on the send step, and to Priya.
+    const send = run.events.find((e) => e.kind === "checkpoint" && e.checkpoint?.id === "send")!.checkpoint!;
+    expect(send.message).toMatchObject({ title: "settlement.dk-inquiry", body: expect.stringContaining("quantity mismatch") });
+    expect(send.prompt).toContain("Here is exactly what goes to BNY's gateway");
+    expect(run.events.find((e) => e.title.startsWith("Incoming counterparty inquiry"))?.shared?.skill).toBe("settlement.dk-inquiry");
     expect(run.events.some((e) => e.kind === "notification" && e.desk === "goldman" && e.title === "Holding our side while BNY's client re-instructs")).toBe(true);
     const notice = run.events.find((e) => e.kind === "notification" && e.desk === "bny-cs" && e.title.startsWith("Sent to Goldman automatically"));
     expect(notice?.title).toMatch(/fix expected by 11:15 ET$/);

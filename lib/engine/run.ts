@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { Budget } from "../llm/budget";
 import { etToIso } from "../time";
 import { type Checkpoint, type Seat, stageIndexOf } from "./guide";
+import { FINAL } from "./status";
 import type {
   ApprovalKind,
   AuditEntry,
@@ -84,8 +85,10 @@ export class Run {
     readonly mode: RunMode,
     readonly model: string,
     readonly budget: Budget,
+    /** Given only when a lost run is rebuilt under its original id (see restore.ts). */
+    id?: string,
   ) {
-    this.id = `r_${crypto.randomBytes(4).toString("hex")}`;
+    this.id = id ?? `r_${crypto.randomBytes(4).toString("hex")}`;
   }
 
   emit(input: EventInput & { at?: string }): RunEvent {
@@ -178,6 +181,19 @@ export class Run {
     return () => this.listeners.delete(fn);
   }
 
+  /**
+   * While nobody is asked to decide, the case is with whoever was last alerted to act: after
+   * Michael sends, Priya (to watch BNY's agent work), then Daniel once it reaches him.
+   */
+  private calledSeat(): Seat | null {
+    if (FINAL.has(this.status)) return null;
+    for (let i = this.events.length - 1; i >= 0; i--) {
+      const n = this.events[i].notification;
+      if (n?.level === "action") return n.seat;
+    }
+    return null;
+  }
+
   summary(): RunSummary {
     return {
       id: this.id,
@@ -200,7 +216,7 @@ export class Run {
       pendingCheckpoint: this.cp && { id: this.cp.def.id, seat: this.cp.def.seat, seq: this.cp.seq },
       copilotBusy: this.copilotBusy,
       busySeat: this.copilotBusy ? (this.busySeat ?? this.cp?.def.seat ?? null) : null,
-      turn: this.cp?.def.seat ?? (this.pendingApprovals.length ? APPROVAL_SEAT[this.pendingApprovals[0]] : null),
+      turn: this.cp?.def.seat ?? (this.pendingApprovals.length ? APPROVAL_SEAT[this.pendingApprovals[0]] : this.calledSeat()),
       guideStage: this.guided ? stageIndexOf(this.events, this.status) : 0,
     };
   }
