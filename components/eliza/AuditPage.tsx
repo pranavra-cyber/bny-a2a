@@ -10,8 +10,19 @@ import { useProto } from "../proto/Proto";
 import { CaseJourney, TechnicalView } from "../a2a/A2AView";
 import { buildTrace } from "../a2a/model";
 import { ErrorNote, TypeBadge } from "../ui";
+import { runPost } from "../proto/journal";
 import { useRun } from "../useRun";
 import { Shell } from "./Shell";
+
+/** Downloads the audit log as CSV (posted with the journal, so any server instance can answer). */
+async function exportCsv(runId: string) {
+  const r = await runPost(runId, `/api/runs/${runId}/audit?format=csv`, {});
+  if (!r.ok) return;
+  const url = URL.createObjectURL(await r.blob());
+  const a = Object.assign(document.createElement("a"), { href: url, download: `audit-${runId}.csv` });
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export function AuditPage() {
   const { runId, setPersona } = useProto();
@@ -26,7 +37,7 @@ export function AuditPage() {
   useEffect(() => {
     if (!runId) return;
     const load = () =>
-      fetch(`/api/runs/${runId}/audit`)
+      runPost(runId, `/api/runs/${runId}/audit`, {})
         .then((r) => {
           if (r.status === 404) throw new Error("This case was not found. The server may have restarted, which clears runs that weren't saved.");
           if (!r.ok) throw new Error(`Couldn't load the audit log (HTTP ${r.status}).`);
@@ -60,9 +71,9 @@ export function AuditPage() {
               ))}
             </div>
             {tab === "security" && (
-              <a href={`/api/runs/${runId}/audit?format=csv`} download className="rounded-md border border-line px-3 py-1.5 text-sm font-medium text-ink hover:bg-canvas">
+              <button onClick={() => void exportCsv(runId)} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium text-ink hover:bg-canvas">
                 Export CSV
-              </a>
+              </button>
             )}
           </div>
         )

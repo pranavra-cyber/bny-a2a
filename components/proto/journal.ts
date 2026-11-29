@@ -1,12 +1,13 @@
-// The browser's journal of what the person did in the open case: the opening request,
-// each chat message and each approval. If the server has lost the run (a restart, a
-// recycled instance, a request that reached another instance), the journal is sent to
-// /api/runs/{id}/restore, which rebuilds the run under the same id. So the case never
-// resets on its own. Prototype plumbing, not part of the product.
+// The browser's journal of what the person did in the open case: the opening request, each
+// chat message (with the answer a question got) and each approval. It goes with every request
+// about the case, so whichever server instance answers brings its copy of the run up to date
+// first, or rebuilds it under the same id if it has none (lib/engine/sync.ts). So the case
+// never resets or goes stale on its own. Prototype plumbing, not part of the product.
+type Answer = { reply: string; sources: { file: string; system: string; version: string; usedFor: string }[]; answeredBy: "model" | "offline"; costUsd?: number };
 type Entry =
-  | { t: "chat"; seat: string; text?: string; action?: string; cp?: string }
+  | { t: "chat"; seat: string; text?: string; action?: string; cp?: string; n?: number; answer?: Answer }
   | { t: "approve"; kind: string; outcome: string; by: string };
-type Journal = { id: string; scenario: string; mode: string; request: string; entries: Entry[] };
+export type Journal = { id: string; scenario: string; mode: string; request: string; entries: Entry[] };
 
 const KEY = "a2a.journal";
 
@@ -30,6 +31,11 @@ export function journalStart(id: string, mode: string, request: string) {
 export function journalClear() {
   write(null);
 }
+/** This run's journal, if it is the case this browser opened. */
+export function journalFor(id: string): Journal | undefined {
+  const j = read();
+  return j?.id === id ? j : undefined;
+}
 export function journalAdd(id: string, e: Entry) {
   const j = read();
   // Bounded: the server accepts at most 200 entries (a case needs about a dozen).
@@ -38,26 +44,19 @@ export function journalAdd(id: string, e: Entry) {
   write(j);
 }
 
-const restoring = new Map<string, Promise<boolean>>();
-
-/** Asks the server to rebuild a lost run from the journal. True if the run is back. */
-export function restoreRun(id: string): Promise<boolean> {
-  const j = read();
-  if (j?.id !== id) return Promise.resolve(false);
-  let p = restoring.get(id);
-  if (!p) {
-    p = fetch(`/api/runs/${id}/restore`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(j) })
-      .then((r) => r.ok)
-      .catch(() => false)
-      .finally(() => setTimeout(() => restoring.delete(id), 3000));
-    restoring.set(id, p);
+/** POSTs about a run with its journal attached. Retries a dropped connection or a server error a few times. */
+export async function runPost(id: string, url: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
+  let last: unknown;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, journal: journalFor(id) }), signal });
+      if (r.status < 500) return r;
+      last = new Error(`HTTP ${r.status}`);
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      last = e;
+    }
+    await new Promise((res) => setTimeout(res, 600 * (attempt + 1)));
   }
-  return p;
-}
-
-/** fetch for a run's API: on "run not found", rebuilds the run and tries once more. */
-export async function runFetch(id: string, url: string, init?: RequestInit): Promise<Response> {
-  const r = await fetch(url, init);
-  if (r.status !== 404 || !(await restoreRun(id))) return r;
-  return fetch(url, init);
+  throw last instanceof Error ? last : new Error("The server didn't answer.");
 }

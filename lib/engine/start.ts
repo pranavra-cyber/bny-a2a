@@ -41,7 +41,7 @@ export type StartOptions = {
   request?: string;
   /** Unattended run: approvals are decided by the default approvers. */
   autoApprove?: boolean;
-  /** Rebuild a lost run under this id (see restore.ts). */
+  /** Rebuild a lost run under this id (see sync.ts). */
   id?: string;
 };
 

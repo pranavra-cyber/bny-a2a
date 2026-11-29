@@ -9,7 +9,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { DemoConfig } from "@/lib/demoConfig";
 import type { RunMode, RunSummary } from "@/lib/engine/types";
 import { type Persona, type PersonaId, personaById, PERSONAS } from "@/lib/personas";
-import { journalClear, restoreRun } from "./journal";
+import { journalClear, journalFor, runPost } from "./journal";
 
 // A new browser tab starts the prototype from the beginning: no person, case, onboarding
 // or seen notifications carried over. A reload in the same tab keeps everything, so a
@@ -102,7 +102,7 @@ const fromPath = (path: string): PersonaId | null =>
 const TOASTED = "a2a.toasted";
 /** How long the dock stays open after you become someone, unless you hover it. */
 const DOCK_INTRO_MS = 6000;
-/** Consecutive 404s (polled every 2s) before an open case is treated as gone. */
+/** Consecutive 404s (polled every 2.5s) before an open case with no journal is treated as gone. */
 const RUN_GONE_AFTER = 5;
 
 export function ProtoProvider({ cfg, children }: { cfg: DemoConfig; children: React.ReactNode }) {
@@ -215,31 +215,33 @@ export function ProtoProvider({ cfg, children }: { cfg: DemoConfig; children: Re
   }, [dockOpen, show]);
 
   // A light poll of the open run's summary, for the dock's "whose turn" hints and the sidebar.
+  // It carries the journal too, so it also keeps the case alive on whichever instance answers.
   useEffect(() => {
     if (!runId) return;
-    let alive = true;
+    const ctl = new AbortController();
     let missing = 0;
-    const tick = () =>
-      fetch(`/api/runs/${runId}?view=network&summary=1`)
+    let inFlight = false;
+    const tick = () => {
+      if (inFlight) return;
+      inFlight = true;
+      runPost(runId, `/api/runs/${runId}/sync`, { view: "network", summaryOnly: true }, ctl.signal)
         .then((r) => {
           if (r.status === 404) {
-            // The server lost the run (restart, another instance): rebuild it from this
-            // browser's journal. Only if that keeps failing is the case really gone.
-            void restoreRun(runId).then((back) => {
-              if (back) missing = 0;
-              else if (alive && ++missing >= RUN_GONE_AFTER) forgetRun();
-            });
+            // Only possible without a journal to rebuild from: then the case is really gone.
+            if (!journalFor(runId) && ++missing >= RUN_GONE_AFTER) forgetRun();
             return null;
           }
           missing = 0;
-          return r.json();
+          return r.ok ? r.json() : null;
         })
-        .then((d) => alive && d && setSummary(d.summary))
-        .catch(() => {});
+        .then((d) => !ctl.signal.aborted && d?.summary && setSummary(d.summary))
+        .catch(() => {})
+        .finally(() => (inFlight = false));
+    };
     tick();
-    const t = setInterval(tick, 2000);
+    const t = setInterval(tick, 2500);
     return () => {
-      alive = false;
+      ctl.abort();
       clearInterval(t);
     };
   }, [runId, forgetRun]);

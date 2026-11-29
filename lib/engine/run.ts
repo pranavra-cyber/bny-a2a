@@ -1,8 +1,9 @@
 // In-memory state for one run: scenario clock, event stream, audit log, budget
-// and pending human approvals. Subscribers (SSE streams) are notified on every change.
+// and pending human approvals. Subscribers (long polls waiting for a change) are notified on every change.
 import "server-only";
 import crypto from "node:crypto";
 import { Budget } from "../llm/budget";
+import type { Answer } from "./ask";
 import { etToIso } from "../time";
 import { type Checkpoint, type Seat, stageIndexOf } from "./guide";
 import { FINAL } from "./status";
@@ -79,13 +80,21 @@ export class Run {
   private cp?: { def: Checkpoint; seq: number; resolve: (action: string) => void };
   private cpWaiters: (() => void)[] = [];
   private listeners = new Set<(e: RunEvent | null) => void>();
+  /** This copy of the run: a rebuilt copy on another server instance has its own (see sync.ts). */
+  readonly epoch = crypto.randomBytes(4).toString("hex");
+  /** Goes up on every change, so a waiting poll knows when to answer. */
+  version = 0;
+  /** How many of the browser's journal entries (chat messages and approvals) this copy has applied. */
+  inputs = 0;
+  /** Rebuilding: the answer the original gave to the next question, so it is not asked again. */
+  cannedAnswer?: Answer;
 
   constructor(
     readonly scenario: Scenario,
     readonly mode: RunMode,
     readonly model: string,
     readonly budget: Budget,
-    /** Given only when a lost run is rebuilt under its original id (see restore.ts). */
+    /** Given only when a lost run is rebuilt under its original id (see sync.ts). */
     id?: string,
   ) {
     this.id = id ?? `r_${crypto.randomBytes(4).toString("hex")}`;
@@ -94,6 +103,7 @@ export class Run {
   emit(input: EventInput & { at?: string }): RunEvent {
     const event: RunEvent = { ...input, seq: this.events.length + 1, at: input.at ?? this.clock.iso, wallMs: Date.now() - this.startedAt.getTime() };
     this.events.push(event);
+    this.version++;
     for (const l of this.listeners) l(event);
     return event;
   }
@@ -105,6 +115,7 @@ export class Run {
   setStatus(status: RunStatus, reason?: string) {
     this.status = status;
     this.statusReason = reason;
+    this.version++;
     for (const l of this.listeners) l(null);
   }
 
@@ -160,6 +171,7 @@ export class Run {
   set copilotWorking(v: boolean) {
     this.copilotBusy = v;
     if (!v) this.busySeat = null;
+    this.version++;
     for (const l of this.listeners) l(null);
   }
 

@@ -92,6 +92,12 @@ const sourceFor = (file: string, version: string, usedFor: string): AnswerSource
 };
 
 export async function answerQuestion(run: Run, seat: Seat, question: string, nextStep?: string): Promise<Answer> {
+  if (run.cannedAnswer) {
+    // A rebuilt run (see sync.ts) gives the answer the original already gave.
+    const a = run.cannedAnswer;
+    run.cannedAnswer = undefined;
+    return a;
+  }
   const facts = { nowIso: run.clock.iso, seat, status: run.status };
   const ctx = contextFor(run);
   const events = firmEvents(run, seat);

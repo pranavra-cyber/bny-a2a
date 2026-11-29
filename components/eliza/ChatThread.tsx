@@ -3,7 +3,7 @@
 // projection of the run, and within BNY only that person's desk: their Teams
 // trigger, the assistant's questions, approvals as messages from the
 // orchestrator, the agents' work, and messages from the client.
-import { journalAdd, runFetch } from "../proto/journal";
+import { journalAdd, runPost } from "../proto/journal";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -118,13 +118,10 @@ async function postChat(
   body: { text?: string; action?: string },
   cp?: string,
 ) {
-  const r = await runFetch(runId, `/api/runs/${runId}/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ view: seat, ...body }),
-  });
-  if (!r.ok) throw new Error((await r.json()).error ?? "message failed");
-  journalAdd(runId, { t: "chat", seat, ...body, cp });
+  const r = await runPost(runId, `/api/runs/${runId}/chat`, { view: seat, ...body, cp });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error ?? "message failed");
+  journalAdd(runId, { t: "chat", seat, ...body, cp, n: d.n, answer: d.answer });
 }
 
 export function AssistantAvatar({ seat }: { seat: Seat }) {

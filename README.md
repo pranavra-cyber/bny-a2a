@@ -18,7 +18,7 @@ npm run dev                     # http://localhost:3000
 
 ### Deploying (Vercel)
 
-No `.env.local` is needed: set any variables in the project's Environment Variables (none are required for replay; `OPENAI_API_KEY` and the two `MODEL_*_USD_PER_1M` prices enable Live and model-answered questions). `next.config.ts` ships `data/` and `runs/*.json` with every server route, since they are read from disk at runtime. The file system is read-only there, so finished live runs aren't saved as recordings. Runs live in server memory: if the host spreads one viewer's requests over several instances, a case can be lost mid-way and the prototype starts a fresh one.
+No `.env.local` is needed: set any variables in the project's Environment Variables (none are required for replay; `OPENAI_API_KEY` and the two `MODEL_*_USD_PER_1M` prices enable Live and model-answered questions). `next.config.ts` ships `data/` and `runs/*.json` with every server route, since they are read from disk at runtime. The file system is read-only there, so finished live runs aren't saved as recordings. Runs live in server memory, and the host may spread one viewer's requests over several instances. So the browser keeps a journal of what the person did (the opening request, chat messages with their answers, approvals) and sends it with every request; whichever instance answers brings its copy of the case up to date first, or rebuilds it under the same id (`lib/engine/sync.ts`). A replay or mock case comes back identical; a live one calls the model again.
 
 ### Modes
 
@@ -131,7 +131,7 @@ lib/personas.ts      the people; lib/sideChats.ts: the sidebar's example chats
 components/proto/    prototype layer: overview, persona dock, session state
 components/eliza/    Eliza shell, case dashboard, onboarding, audit, analytics
 components/a2a/      Examine A2A interaction (security and technical views)
-app/eliza/…          routes; app/api/… start, SSE stream, approvals, chat, audit, onboarding checks
+app/eliza/…          routes; app/api/… start, sync (long poll with the browser journal), approvals, chat, audit, onboarding checks
 tests/               acceptance tests
 ```
 
@@ -221,5 +221,5 @@ Most of the A2A time is the wait for the client's email.
 - **State changes** live in the run's in-memory overlay. **The data files are never modified at run time.**
 - **Data change for the new story.** AllianzGI's amended allocation is `NOT_SENT` in its OMS (its approval queue closed for the night). BNY has no amendment or repair item for this trade. BNY's ops chat and AllianzGI's OMS log were rewritten to match.
 - **Benchmark.** The manual baseline is assumed from interviews and the ops chat (settled around 13:40 ET). The single agent's email waits are assumed; its tool calls, tokens and disclosed fields are measured. The A2A row comes from the latest golden recording.
-- **Session state, reset on refresh.** The person you are playing, the open case, the mode, onboarding progress and which notifications you've seen are kept while you move around the app (localStorage, `a2a.*` keys). Any full page load (refresh, new tab, typed URL) clears them and the prototype starts from the beginning. Runs live in server memory; an abandoned run is simply forgotten.
+- **Session state, kept until a new tab.** The person you are playing, the open case and its journal, the mode, onboarding progress and which notifications you've seen are kept in localStorage (`a2a.*` keys). A reload in the same tab keeps them; a new tab starts the prototype from the beginning, and "Restart the case" starts over. Runs live in server memory; an abandoned run is simply forgotten.
 - **Fonts.** `next/font` fetches Google Sans Flex when the server starts; offline it falls back to Inter or the system font.
